@@ -1,0 +1,206 @@
+{% skip_file unless flag?(:darwin) %}
+
+module Garnet::Platform
+  # Native macOS `Window` backed directly by `AppKit::MetalWindow` (`appkit.cr`)
+  # with zero external C windowing libraries.
+  class AppKitWindow < Window
+    getter metal_window : AppKit::MetalWindow
+
+    def initialize(@metal_window : AppKit::MetalWindow, options : WindowOptions)
+      @metal_window.min_size = options.min_size if options.min_size
+      @metal_window.vsync = options.vsync
+    end
+
+    def host_kind : HostKind
+      HostKind::AppKit
+    end
+
+    def poll_events(& : WindowEvent ->) : Bool
+      return false if @metal_window.closed?
+      open = @metal_window.poll_events
+      @metal_window.each_event do |raw|
+        translate_event(raw) { |event| yield event }
+      end
+      @metal_window.each_drop do |paths, x, y|
+        yield WindowEvent.drop_files(paths, x.to_f32, y.to_f32)
+      end
+      yield WindowEvent.close_requested unless open
+      open && !@metal_window.closed?
+    end
+
+    def wait_events(timeout : Time::Span) : Nil
+      @metal_window.wait_events(timeout) unless @metal_window.closed?
+    end
+
+    def wake_events : Nil
+      AppKit::MetalWindow.post_empty_event
+    end
+
+    def framebuffer_size : Tuple(Int32, Int32)
+      return {0, 0} if @metal_window.closed?
+      @metal_window.framebuffer_size
+    end
+
+    def logical_size : Tuple(Int32, Int32)
+      return {0, 0} if @metal_window.closed?
+      lw, lh = @metal_window.logical_size
+      {lw.round.to_i, lh.round.to_i}
+    end
+
+    def content_scale : Tuple(Float32, Float32)
+      return {1_f32, 1_f32} if @metal_window.closed?
+      s = @metal_window.scale.to_f32
+      s > 0_f32 ? {s, s} : {1_f32, 1_f32}
+    end
+
+    def focused? : Bool
+      !@metal_window.closed? && @metal_window.focused?
+    end
+
+    def iconified? : Bool
+      !@metal_window.closed? && @metal_window.iconified?
+    end
+
+    def close_requested? : Bool
+      @metal_window.close_requested?
+    end
+
+    def close_requested=(close_requested : Bool)
+      @metal_window.close_requested = close_requested unless @metal_window.closed?
+    end
+
+    def closed? : Bool
+      @metal_window.closed? || @metal_window.close_requested?
+    end
+
+    def close : Nil
+      @metal_window.close unless @metal_window.closed?
+    end
+
+    def title=(title : String)
+      @metal_window.title = title unless @metal_window.closed?
+    end
+
+    def visible=(visible : Bool)
+      @metal_window.visible = visible unless @metal_window.closed?
+    end
+
+    def cursor=(cursor : Garnet::Input::Cursor)
+      return if @metal_window.closed?
+      @metal_window.cursor_shape = map_cursor(cursor)
+    end
+
+    def clipboard : String?
+      AppKit.clipboard
+    end
+
+    def clipboard=(clipboard : String)
+      AppKit.clipboard = clipboard
+    end
+
+    def query_modifiers : Garnet::Input::Modifiers
+      return Garnet::Input::Modifiers::None if @metal_window.closed?
+      AppKitKeyMap.modifiers_from_bits(@metal_window.current_modifiers.value)
+    end
+
+    def mode=(mode : WindowMode) : WindowMode
+      unless @metal_window.closed?
+        @metal_window.mode = case mode
+                             in .windowed?   then AppKit::MetalWindow::Mode::Windowed
+                             in .fullscreen? then AppKit::MetalWindow::Mode::Fullscreen
+                             in .borderless? then AppKit::MetalWindow::Mode::Borderless
+                             end
+      end
+      mode
+    end
+
+    def vsync=(enabled : Bool) : Bool
+      @metal_window.vsync = enabled unless @metal_window.closed?
+      enabled
+    end
+
+    def pointer_lock=(locked : Bool) : Bool
+      @metal_window.pointer_lock = locked unless @metal_window.closed?
+      locked
+    end
+
+    def native_handles : NativeHandles
+      NativeHandles.new(
+        ns_window: @metal_window.ns_window,
+        ns_view: @metal_window.ns_view,
+        metal_layer: @metal_window.metal_layer,
+      )
+    end
+
+    def sync_metal_layer(width : Int32, height : Int32, scale : Float64) : Nil
+      @metal_window.sync_layer(width, height, scale) unless @metal_window.closed?
+    end
+
+    private def map_cursor(cursor : Garnet::Input::Cursor) : Int32
+      case cursor
+      in .arrow?             then 0
+      in .hand?              then 1
+      in .text?              then 2
+      in .crosshair?         then 3
+      in .resize_horizontal? then 4
+      in .resize_vertical?   then 5
+      in .move?              then 6
+      in .forbidden?         then 7
+      in .hidden?            then 8
+      end
+    end
+
+    private def translate_event(raw : AppKit::Event, & : WindowEvent ->) : Nil
+      mods = AppKitKeyMap.modifiers_from_bits(raw.modifiers.value)
+      case raw.kind
+      in .key_down?
+        yield WindowEvent.key(AppKitKeyMap.key(raw.key_code), Garnet::Input::Transition::Press, mods)
+      in .key_up?
+        yield WindowEvent.key(AppKitKeyMap.key(raw.key_code), Garnet::Input::Transition::Release, mods)
+      in .key_repeat?
+        yield WindowEvent.key(AppKitKeyMap.key(raw.key_code), Garnet::Input::Transition::Repeat, mods)
+      in .text?
+        if ch = raw.character
+          yield WindowEvent.text(ch.to_s)
+        end
+      in .mouse_move?
+        yield WindowEvent.mouse_move(raw.x.to_f32, raw.y.to_f32, raw.dx.to_f32, raw.dy.to_f32, translate_pointer(raw))
+      in .mouse_down?, .mouse_up?
+        if button = AppKitKeyMap.mouse_button(raw.button)
+          yield WindowEvent.mouse_button(button, raw.kind.mouse_down?, raw.x.to_f32, raw.y.to_f32, mods, translate_pointer(raw))
+        end
+      in .scroll?
+        yield WindowEvent.mouse_scroll(raw.x.to_f32, raw.y.to_f32, raw.dx.to_f32, raw.dy.to_f32)
+      in .focus_in?   then yield WindowEvent.focus(true)
+      in .focus_out?  then yield WindowEvent.focus(false)
+      in .mouse_exit? then yield WindowEvent.cursor_enter(false)
+      end
+    end
+
+    private def translate_pointer(raw : AppKit::Event) : Garnet::Input::PointerInfo
+      case raw.pointer_type
+      in .pen?, .eraser?
+        Garnet::Input::PointerInfo.pen(raw.pressure, raw.tilt_x, raw.tilt_y,
+          eraser: raw.pointer_type.eraser?, in_range: raw.in_range)
+      in .touch? then Garnet::Input::PointerInfo::TOUCH
+      in .mouse? then Garnet::Input::PointerInfo::MOUSE
+      end
+    end
+  end
+
+  # Scoped `WindowHost` opening a native macOS `AppKitWindow`.
+  class AppKitHost
+    include WindowHost
+
+    def self.open(options : WindowOptions, & : AppKitWindow ->)
+      AppKit::MetalWindow.open(options.width, options.height, options.title,
+        visible: options.visible, resizable: options.resizable) do |metal_window|
+        yield AppKitWindow.new(metal_window, options)
+      end
+    end
+
+    def open(options : WindowOptions, & : Window ->)
+      AppKitHost.open(options) { |window| yield window }
+    end
+  end
+end

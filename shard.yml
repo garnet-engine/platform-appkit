@@ -1,0 +1,12 @@
+name: garnet-platform-appkit
+version: 0.1.0
+crystal: ">= 1.19.1"
+license: MIT
+
+dependencies:
+  garnet-platform:
+    github: garnet-engine/platform
+    branch: main
+  appkit:
+    github: garnet-engine/appkit.cr
+    branch: main

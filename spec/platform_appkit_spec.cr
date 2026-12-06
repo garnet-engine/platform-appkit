@@ -1,0 +1,50 @@
+require "spec"
+require "../src/garnet-platform-appkit"
+
+describe Garnet::Platform::AppKitKeyMap do
+  it "maps macOS virtual key codes, modifiers, and mouse buttons" do
+    Garnet::Platform::AppKitKeyMap.key(0x00).should eq Garnet::Input::Key::A
+    Garnet::Platform::AppKitKeyMap.key(0x24).should eq Garnet::Input::Key::Enter
+    Garnet::Platform::AppKitKeyMap.key(0x37).should eq Garnet::Input::Key::LeftSuper
+    Garnet::Platform::AppKitKeyMap.key(0xFF).should eq Garnet::Input::Key::Unknown
+
+    mods = Garnet::Platform::AppKitKeyMap.modifiers_from_bits(1 | 8 | 16)
+    mods.shift?.should be_true
+    mods.super?.should be_true
+    mods.caps_lock?.should be_true
+    mods.alt?.should be_false
+
+    Garnet::Platform::AppKitKeyMap.mouse_button(0).should eq Garnet::Input::MouseButton::Left
+    Garnet::Platform::AppKitKeyMap.mouse_button(1).should eq Garnet::Input::MouseButton::Right
+    Garnet::Platform::AppKitKeyMap.mouse_button(2).should eq Garnet::Input::MouseButton::Middle
+  end
+end
+
+{% if flag?(:darwin) %}
+  describe Garnet::Platform::AppKitHost do
+    it "opens an AppKitWindow implementing Garnet::Platform::Window with Metal layer handles" do
+      options = Garnet::Platform::WindowOptions.new(
+        width: 220, height: 150, title: "AppKit Host Spec", visible: false,
+        graphics_api: Garnet::Platform::GraphicsAPI::Metal,
+      )
+      Garnet::Platform::AppKitHost.open(options) do |window|
+        window.host_kind.should eq Garnet::Platform::HostKind::AppKit
+        window.logical_size.should eq({220, 150})
+        handles = window.native_handles
+        handles.metal_layer.null?.should be_false
+        handles.ns_window.null?.should be_false
+        handles.ns_view.null?.should be_false
+
+        window.cursor = Garnet::Input::Cursor::Hand
+        window.cursor = Garnet::Input::Cursor::Arrow
+        window.wake_events
+        window.poll_events.should be_true
+
+        window.close_requested = true
+        window.closed?.should be_true
+        window.close_requested = false
+        window.closed?.should be_false
+      end
+    end
+  end
+{% end %}
