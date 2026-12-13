@@ -22,6 +22,22 @@ end
 
 {% if flag?(:darwin) %}
   describe Garnet::Platform::AppKitHost do
+    it "reserves the native traffic lights and accepts live resize callbacks" do
+      options = Garnet::Platform::WindowOptions.new(
+        width: 240, height: 160, title: "Chrome", visible: false, unified_titlebar: true,
+        titlebar_height: 48, dark_appearance: true, graphics_api: Garnet::Platform::GraphicsAPI::Metal,
+      )
+      Garnet::Platform::AppKitHost.open(options) do |window|
+        left, right = window.titlebar_insets
+        left.should be > 0
+        right.should eq(0)
+        window.dark_appearance = false
+        window.on_live_resize { window.framebuffer_size }
+        window.clear_live_resize
+        window.closed?.should be_false
+      end
+    end
+
     it "opens an AppKitWindow implementing Garnet::Platform::Window with Metal layer handles" do
       options = Garnet::Platform::WindowOptions.new(
         width: 220, height: 150, title: "AppKit Host Spec", visible: false,

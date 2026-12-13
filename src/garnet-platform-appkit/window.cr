@@ -5,10 +5,21 @@ module Garnet::Platform
   # with zero external C windowing libraries.
   class AppKitWindow < Window
     getter metal_window : AppKit::MetalWindow
+    @unified_titlebar : Bool
+    @titlebar_height : Int32
 
     def initialize(@metal_window : AppKit::MetalWindow, options : WindowOptions)
+      @unified_titlebar = options.unified_titlebar
+      @titlebar_height = options.titlebar_height
       @metal_window.min_size = options.min_size if options.min_size
       @metal_window.vsync = options.vsync
+      if @unified_titlebar
+        @metal_window.configure_unified_titlebar(@titlebar_height.to_f64)
+      end
+      if !(dark = options.dark_appearance).nil?
+        @metal_window.dark_appearance = dark
+      end
+      @metal_window.visible = true if options.visible
     end
 
     def host_kind : HostKind
@@ -124,6 +135,28 @@ module Garnet::Platform
       locked
     end
 
+    def titlebar_insets : Tuple(Int32, Int32)
+      return {0, 0} unless @unified_titlebar
+      @titlebar_height >= 48 ? {98, 0} : {84, 0}
+    end
+
+    def dark_appearance=(dark : Bool) : Bool
+      @metal_window.dark_appearance = dark unless @metal_window.closed?
+      dark
+    end
+
+    def toggle_maximize : Nil
+      @metal_window.zoom unless @metal_window.closed?
+    end
+
+    def minimize : Nil
+      @metal_window.minimize unless @metal_window.closed?
+    end
+
+    def begin_drag : Nil
+      @metal_window.begin_drag unless @metal_window.closed?
+    end
+
     def native_handles : NativeHandles
       NativeHandles.new(
         ns_window: @metal_window.ns_window,
@@ -134,6 +167,14 @@ module Garnet::Platform
 
     def sync_metal_layer(width : Int32, height : Int32, scale : Float64) : Nil
       @metal_window.sync_layer(width, height, scale) unless @metal_window.closed?
+    end
+
+    def on_live_resize(&block : -> Nil) : Nil
+      @metal_window.on_live_resize(&block) unless @metal_window.closed?
+    end
+
+    def clear_live_resize : Nil
+      @metal_window.clear_live_resize unless @metal_window.closed?
     end
 
     private def map_cursor(cursor : Garnet::Input::Cursor) : Int32
@@ -194,7 +235,7 @@ module Garnet::Platform
 
     def self.open(options : WindowOptions, & : AppKitWindow ->)
       AppKit::MetalWindow.open(options.width, options.height, options.title,
-        visible: options.visible, resizable: options.resizable) do |metal_window|
+        visible: false, resizable: options.resizable) do |metal_window|
         yield AppKitWindow.new(metal_window, options)
       end
     end
