@@ -204,3 +204,31 @@ module Garnet::Platform
     end
   end
 end
+
+{% if flag?(:darwin) && flag?(:execution_context) && compare_versions(Crystal::VERSION, "1.23.0") < 0 %}
+  # Workaround for crystal-lang/crystal#17633 (Crystal < 1.23.0):
+  # SYSMON's `transfer_schedulers_blocked_on_syscall` can migrate the process
+  # main thread's scheduler onto a ThreadPool worker pthread during blocking
+  # file I/O, violating macOS AppKit's main-thread requirement (`pthread_main_np`).
+  class Fiber::ExecutionContext::Monitor
+    private def transfer_schedulers_blocked_on_syscall : Nil
+      main_thread = ExecutionContext.thread_pool.@main_thread
+      ExecutionContext.each do |execution_context|
+        execution_context.each_scheduler do |scheduler|
+          next if execution_context == ExecutionContext.default &&
+                  scheduler.responds_to?(:thread?) &&
+                  scheduler.thread?.same?(main_thread)
+          next unless scheduler.detach_syscall?
+
+          Crystal.trace :sched, "reassociate",
+            scheduler: scheduler,
+            syscall: scheduler.thread.current_fiber
+
+          pool = ExecutionContext.thread_pool
+          pool.detach(scheduler.thread)
+          pool.checkout(scheduler)
+        end
+      end
+    end
+  end
+{% end %}
