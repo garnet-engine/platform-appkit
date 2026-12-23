@@ -8,3 +8,7 @@ windowing dependencies.
 Provides native `NSWindow` + `CAMetalLayer` presentation, full keyboard/mouse
 and tablet pen (pressure/tilt/eraser) translation, file drag-and-drop,
 cursors, clipboard, focus/modifier resync, and thread-safe event wakeups.
+
+`AppKitWindow#poll_gamepads` samples extended controllers through Apple's
+Game Controller framework. Focus loss or minimization gates held buttons,
+and a missing device releases its player assignment on the next poll.
