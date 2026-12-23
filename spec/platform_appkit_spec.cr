@@ -45,6 +45,12 @@ end
       )
       Garnet::Platform::AppKitHost.open(options) do |window|
         window.host_kind.should eq Garnet::Platform::HostKind::AppKit
+        # A device absent from the current hardware snapshot must lose its seat.
+        pads = Garnet::Input::Gamepads(Garnet::Input::Gamepad).new
+        pads.sample(-1, Garnet::Input::GamepadSample::NEUTRAL)
+        pads.assign(-1, 0).should be_true
+        window.poll_gamepads(pads)
+        pads.device(0).should be_nil
         window.logical_size.should eq({220, 150})
         handles = window.native_handles
         handles.metal_layer.null?.should be_false

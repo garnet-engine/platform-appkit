@@ -1,5 +1,7 @@
 {% skip_file unless flag?(:darwin) %}
 
+require "garnet-platform/macos_gamepads"
+
 module Garnet::Platform
   # Native macOS `Window` backed directly by `AppKit::MetalWindow` (`appkit.cr`)
   # with zero external C windowing libraries.
@@ -62,6 +64,11 @@ module Garnet::Platform
       return {1_f32, 1_f32} if @metal_window.closed?
       s = @metal_window.scale.to_f32
       s > 0_f32 ? {s, s} : {1_f32, 1_f32}
+    end
+
+    def poll_gamepads(gamepads : Garnet::Input::Gamepads) : Nil
+      return if closed?
+      gamepads.poll(MacGamepads.samples, focused: focused? && !iconified?)
     end
 
     def focused? : Bool
