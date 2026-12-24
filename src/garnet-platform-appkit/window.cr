@@ -28,6 +28,10 @@ module Garnet::Platform
       HostKind::AppKit
     end
 
+    def text_input_rect=(rect : Tuple(Int32, Int32, Int32, Int32)?) : Nil
+      @metal_window.text_input_rect = rect unless closed?
+    end
+
     def poll_events(& : WindowEvent ->) : Bool
       return false if @metal_window.closed?
       open = @metal_window.poll_events
@@ -208,7 +212,9 @@ module Garnet::Platform
       in .key_repeat?
         yield WindowEvent.key(AppKitKeyMap.key(raw.key_code), Garnet::Input::Transition::Repeat, mods)
       in .text?
-        if ch = raw.character
+        if preview = raw.preedit
+          yield WindowEvent.text_editing(preview)
+        elsif ch = raw.character
           yield WindowEvent.text(ch.to_s)
         end
       in .mouse_move?

@@ -70,3 +70,27 @@ end
     end
   end
 {% end %}
+
+{% if flag?(:darwin) %}
+  @[Link(ldflags: "-fobjc-arc '#{__DIR__}/ime.m'")]
+  lib AppKitIME
+    fun compose = garnet_test_compose(view : Void*)
+  end
+
+  it "translates native previews, cancellation and commit in order only while editing" do
+    options = Garnet::Platform::WindowOptions.new(width: 220, height: 150, title: "Input", visible: false,
+      graphics_api: Garnet::Platform::GraphicsAPI::Metal)
+    Garnet::Platform::AppKitHost.open(options) do |window|
+      view = window.native_handles.ns_view
+      window.text_input_rect = {10, 10, 1, 18}
+      AppKitIME.compose(view)
+      window.text_input_rect = nil
+      AppKitIME.compose(view)
+      texts = [] of Tuple(Bool, String)
+      window.poll_events do |event|
+        texts << {event.kind.text_editing?, event.text} if event.kind.text? || event.kind.text_editing?
+      end
+      texts.should eq([{true, "みず"}, {true, ""}, {false, "水"}])
+    end
+  end
+{% end %}
